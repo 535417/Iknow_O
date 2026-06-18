@@ -1,0 +1,177 @@
+// 定向图例记忆训练系统 - 数据库Schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// 用户模型
+model User {
+  id          String   @id @default(cuid())
+  email       String   @unique
+  name        String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // 关联
+  legendStats      UserLegendStats[]
+  confusionMatrix  ConfusionRelation[]
+  trainingSessions TrainingSession[]
+  favorites        Favorite[]
+}
+
+// 图例模型
+model Legend {
+  id          String   @id @default(cuid())
+  code        String   @unique
+  nameZh      String
+  nameEn      String
+  description String   @db.Text
+  iconPath    String
+  standard    String   // isom2017, issprom2019, iscd2018
+  category    String
+  tags        String[] // PostgreSQL数组类型
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // 关联
+  userStats          UserLegendStats[]
+  confusionFrom      ConfusionRelation[] @relation("ConfusionFrom")
+  confusionTo        ConfusionRelation[] @relation("ConfusionTo")
+  trainingRecords    TrainingRecord[]
+  favorites          Favorite[]
+
+  @@index([standard])
+  @@index([category])
+  @@index([code])
+}
+
+// 用户图例统计
+model UserLegendStats {
+  id                String   @id @default(cuid())
+  userId            String
+  legendId          String
+  confidence        Float    @default(0) // 0-100
+  recognitionScore  Float    @default(0)
+  recallScore       Float    @default(0)
+  automaticityScore Float    @default(0)
+  confusionRisk     Float    @default(0)
+  lastSeenAt        DateTime?
+  totalAttempts     Int      @default(0)
+  correctAttempts   Int      @default(0)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // 关联
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  legend Legend @relation(fields: [legendId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, legendId])
+  @@index([userId])
+  @@index([legendId])
+  @@index([confidence])
+  @@index([lastSeenAt])
+}
+
+// 混淆关系
+model ConfusionRelation {
+  id            String   @id @default(cuid())
+  userId        String
+  fromLegendId  String
+  toLegendId    String
+  errorCount    Int      @default(1)
+  lastErrorAt   DateTime @default(now())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // 关联
+  user       User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fromLegend Legend @relation("ConfusionFrom", fields: [fromLegendId], references: [id], onDelete: Cascade)
+  toLegend   Legend @relation("ConfusionTo", fields: [toLegendId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, fromLegendId, toLegendId])
+  @@index([userId])
+  @@index([fromLegendId])
+  @@index([toLegendId])
+  @@index([errorCount(sort: Desc)])
+}
+
+// 训练会话
+model TrainingSession {
+  id                 String    @id @default(cuid())
+  userId             String
+  mode               String    // recognition, recall, speed
+  startedAt          DateTime  @default(now())
+  endedAt            DateTime?
+  totalQuestions     Int       @default(0)
+  correctAnswers     Int       @default(0)
+  averageReactionTime Float    @default(0)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  // 关联
+  user    User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  records TrainingRecord[]
+
+  @@index([userId])
+  @@index([mode])
+  @@index([startedAt(sort: Desc)])
+}
+
+// 训练记录
+model TrainingRecord {
+  id              String    @id @default(cuid())
+  sessionId       String
+  legendId        String
+  isCorrect       Boolean
+  reactionTime    Int       // 毫秒
+  userRating      String?   // correct, fuzzy, wrong (翻转卡模式)
+  selectedOption  String?   // 选择题模式
+  createdAt       DateTime  @default(now())
+
+  // 关联
+  session TrainingSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  legend  Legend           @relation(fields: [legendId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+  @@index([legendId])
+  @@index([isCorrect])
+  @@index([createdAt(sort: Desc)])
+}
+
+// 收藏
+model Favorite {
+  id        String   @id @default(cuid())
+  userId    String
+  legendId  String
+  createdAt DateTime @default(now())
+
+  // 关联
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  legend Legend @relation(fields: [legendId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, legendId])
+  @@index([userId])
+  @@index([legendId])
+}
+
+// 学习配置
+model LearningConfig {
+  id                    String   @id @default(cuid())
+  userId                String   @unique
+  recognitionWeight     Float    @default(0.4)
+  recallWeight          Float    @default(0.3)
+  automaticityWeight    Float    @default(0.2)
+  confusionWeight       Float    @default(0.1)
+  timeWeight            Float    @default(0.1)
+  dailyGoal             Int      @default(20)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  // 关联
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
